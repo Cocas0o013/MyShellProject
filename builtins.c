@@ -1,12 +1,50 @@
+/*
+ * ============================================================================
+ * builtins.c — Implementacao dos Comandos Internos (Sem fork/exec)
+ * ============================================================================
+ * Implementa todos os comandos obrigatorios e opcionais que devem correr
+ * dentro do proprio processo da MiniShell:
+ *   - exit / quit    : termina o loop principal da shell
+ *   - cd [dir]       : altera a diretoria atual do processo com chdir()
+ *   - help           : apresenta a lista de comandos e funcionalidades
+ *   - clear          : limpa o ecra usando sequencias ANSI (sem criar processos)
+ *   - history        : apresenta o historico armazenado em memoria
+ *   - export VAR=val : define/atualiza variaveis de ambiente via setenv()
+ *   - env            : lista todas as variaveis de ambiente via extern environ
+ * ============================================================================
+ */
+
+#include <ctype.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 #include "builtins.h"
 #include "history.h"
+#include "parser.h"
 
+/* Ponteiro POSIX para o array de strings "NOME=VALOR" do ambiente atual */
 extern char **environ;
 
+/*
+ * Valida se o nome de uma variavel de ambiente segue a regra POSIX:
+ * comeca por letra ou '_' e contem apenas letras, digitos ou '_'.
+ */
+static int is_valid_var_name(const char *name) {
+    if (name == NULL || !(isalpha((unsigned char)name[0]) || name[0] == '_')) {
+        return 0;
+    }
+    for (size_t i = 1; name[i] != '\0'; i++) {
+        if (!(isalnum((unsigned char)name[i]) || name[i] == '_')) {
+            return 0;
+        }
+    }
+    return 1;
+}
+
+/*
+ * Verifica se o nome do comando corresponde a um built-in da MiniShell.
+ */
 int is_builtin(const char *cmd) {
     if (cmd == NULL) {
         return 0;
@@ -21,6 +59,9 @@ int is_builtin(const char *cmd) {
            strcmp(cmd, "env") == 0;
 }
 
+/*
+ * Comando interno 'help': imprime o resumo dos comandos e operadores suportados.
+ */
 void builtin_help(void) {
     printf("=== MiniShell (AHSO) ===\n");
     printf("Comandos internos disponiveis:\n");
@@ -40,18 +81,39 @@ void builtin_help(void) {
     printf("  $VAR              - Substituicao de variaveis de ambiente\n");
 }
 
+/*
+ * Comando interno 'cd [dir]': muda a diretoria de trabalho da shell via chdir().
+ * Suporta 'cd' (sem argumento), 'cd ~' e 'cd ~/subpasta'.
+ */
 void builtin_cd(char **args) {
-    const char *dir = args[1];
+    if (args[1] != NULL && args[2] != NULL) {
+        fprintf(stderr, "cd: demasiados argumentos\n");
+        return;
+    }
 
-    // Se o utilizador escreveu apenas "cd" (ou "cd ~"), vai para a pasta HOME
-    if (dir == NULL || strcmp(dir, "~") == 0) {
-        dir = getenv("HOME");
-        if (dir == NULL) {
-            dir = getenv("USERPROFILE"); // Fallback caso corra em Windows
+    const char *dir = args[1];
+    char path_buf[MAX_LINE];
+
+    /* Sem argumento ou com '~': resolve a pasta HOME do utilizador */
+    if (dir == NULL || strcmp(dir, "~") == 0 || strncmp(dir, "~/", 2) == 0) {
+        const char *home = getenv("HOME");
+        if (home == NULL) {
+            home = getenv("USERPROFILE"); /* Fallback em ambiente Windows */
         }
-        if (dir == NULL) {
+        if (home == NULL) {
             fprintf(stderr, "cd: diretoria HOME nao encontrada\n");
             return;
+        }
+
+        if (dir != NULL && strncmp(dir, "~/", 2) == 0) {
+            int written = snprintf(path_buf, sizeof(path_buf), "%s/%s", home, dir + 2);
+            if (written < 0 || (size_t)written >= sizeof(path_buf)) {
+                fprintf(stderr, "cd: caminho demasiado longo\n");
+                return;
+            }
+            dir = path_buf;
+        } else {
+            dir = home;
         }
     }
 
@@ -60,12 +122,19 @@ void builtin_cd(char **args) {
     }
 }
 
+/*
+ * Comando interno 'clear': envia codigos de escape ANSI para limpar o ecra
+ * e o historico visivel do terminal sem criar nenhum processo externo.
+ */
 void builtin_clear(void) {
-    // Sequencia ANSI: move o cursor para o topo e limpa o ecra (sem criar processos)
     printf("\033[H\033[2J\033[3J");
     fflush(stdout);
 }
 
+/*
+ * Comando interno 'export VAR=valor': separa nome e valor pelo primeiro '='
+ * e atualiza o ambiente do processo atual com setenv(..., overwrite=1).
+ */
 void builtin_export(char **args) {
     if (args[1] == NULL) {
         fprintf(stderr, "Uso: export VAR=valor\n");
@@ -88,6 +157,12 @@ void builtin_export(char **args) {
 
         memcpy(name, args[i], name_len);
         name[name_len] = '\0';
+
+        if (!is_valid_var_name(name)) {
+            fprintf(stderr, "export: identificador invalido '%s'\n", name);
+            continue;
+        }
+
         const char *value = eq + 1;
 
         if (setenv(name, value, 1) != 0) {
@@ -96,6 +171,9 @@ void builtin_export(char **args) {
     }
 }
 
+/*
+ * Comando interno 'env': imprime todas as variaveis de ambiente ativas.
+ */
 void builtin_env(void) {
     if (environ == NULL) {
         return;
@@ -105,13 +183,16 @@ void builtin_env(void) {
     }
 }
 
+/*
+ * Despachante central de built-ins: executa o comando correspondente a args[0].
+ */
 int handle_builtin(char **args) {
     if (args[0] == NULL) {
         return 1;
     }
 
     if (strcmp(args[0], "exit") == 0 || strcmp(args[0], "quit") == 0) {
-        return -1; // Sinaliza ao loop principal para terminar a shell
+        return -1; /* Sinaliza ao executor/main para encerrar a shell */
     }
 
     if (strcmp(args[0], "help") == 0) {
@@ -144,5 +225,5 @@ int handle_builtin(char **args) {
         return 1;
     }
 
-    return 0; // Nao e comando interno
+    return 0; /* Nao e comando interno */
 }

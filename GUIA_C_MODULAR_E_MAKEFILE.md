@@ -1,98 +1,67 @@
 # 🛠️ Guia Prático: C com Vários Ficheiros (`.c` e `.h`) e `Makefile`
 
-Este guia foi criado para explicar, do zero, como organizar o nosso projeto **MiniShell** em vários ficheiros e como usar o **`Makefile`** para compilar tudo automaticamente.
+Este guia explica, do zero, como organizámos o nosso projeto **MiniShell (AHSO)** em vários módulos (`.c` e `.h`), como funciona o **`Makefile`** e como compilar/executar o projeto tanto em **Linux** como no **Windows (MSYS2 / WSL)**.
 
 ---
 
 ## 1. Porque não fazemos tudo apenas no `main.c`?
 
-Até agora, provavelmente fizemos programas em C todos dentro de um único ficheiro `main.c`. No entanto, neste trabalho prático temos dois motivos fortes para separar o código:
-
-1. **Trabalho em Equipa no GitHub:** Se 2 ou 3 pessoas editarem o `main.c` ao mesmo tempo, o Git vai gerar conflitos (*merge conflicts*) sempre que alguém tentar fazer `git push`. Se cada pessoa trabalhar num ficheiro diferente (`parser.c`, `executor.c`, `builtins.c`), quase nunca haverá conflitos.
-2. **Requisito do Enunciado:** O enunciado sugere exatamente esta divisão (`main`, `parser`, `executor`, `builtins`) e exige um `Makefile` na entrega final.
+1. **Trabalho em Equipa no GitHub:** Se várias pessoas editarem o `main.c` ao mesmo tempo, o Git gera conflitos (*merge conflicts*). Dividindo o projeto por módulos (`main`, `parser`, `executor`, `builtins`, `history`), cada membro pode trabalhar no seu ficheiro com clareza.
+2. **Requisito do Enunciado (Parte 3 e Parte 4):** O enunciado sugere exatamente esta divisão (`main.c`, `parser.c/.h`, `executor.c/.h`, `builtins.c/.h`, `history.c/.h`) e recomenda a entrega com `Makefile`.
 
 ---
 
 ## 2. Como funcionam os ficheiros `.h` (Headers) e `.c` (Source)?
 
-Em C, quando queremos dividir o código em módulos, cada módulo leva **dois ficheiros**:
+Em C modular, cada componente tem **dois ficheiros**:
 
 | Tipo de Ficheiro | Nome | Para que serve? |
 | :--- | :--- | :--- |
-| **Cabeçalho (Header)** | `modulo.h` | É o **"menu" ou "índice"**. Só declara **quais** funções, `structs` ou constantes existem naquele módulo, para que outros ficheiros as conheçam. **Não leva o código das funções.** |
-| **Código-Fonte (Source)** | `modulo.c` | É a **"cozinha"**. Aqui escrevemos o código real (a implementação) das funções prometidas no `.h`. |
+| **Cabeçalho (Header)** | `modulo.h` | É a **interface pública** ("menu"). Declara as `structs`, constantes e assinaturas das funções que outros módulos podem chamar. **Não leva o corpo das funções.** |
+| **Código-Fonte (Source)** | `modulo.c` | É a **implementação** ("cozinha"). Contém o código real das funções prometidas no `.h` e eventuais funções privadas marcadas com `static`. |
 
 ### Exemplo Prático: Módulo `builtins`
 
-Imaginem que queremos criar a função `executar_cd()` no módulo `builtins` e chamá-la a partir do `main.c`.
-
-#### Passo 1: Declarar a função no `builtins.h`
+#### Passo 1: Declarar no `builtins.h` (com *Header Guards*)
 ```c
 #ifndef BUILTINS_H
 #define BUILTINS_H
 
-// Apenas a assinatura (cabeçalho) da função, terminada em ponto e vírgula (;)
-int executar_builtin(char **args);
-void mostrar_ajuda(void);
+int is_builtin(const char *cmd);
+int handle_builtin(char **args);
+void builtin_help(void);
 
 #endif
 ```
+> **O que são `#ifndef`, `#define` e `#endif`?**
+> São **Header Guards**: garantem que, mesmo que vários ficheiros façam `#include "builtins.h"`, o compilador só processa esse cabeçalho uma vez, evitando erros de redefinição.
 
-> **O que são aquelas linhas `#ifndef`, `#define` e `#endif`?**
-> Chamam-se **Header Guards** (proteções de cabeçalho). Servem apenas para garantir que, se dois ficheiros diferentes fizerem `#include "builtins.h"`, o compilador não lê o mesmo ficheiro duas vezes (o que daria erro de "função duplicada").
-> **Regra simples:** Em qualquer ficheiro `.h`, começa sempre com `#ifndef NOME_DO_FICHEIRO_H` / `#define NOME_DO_FICHEIRO_H` e termina com `#endif`.
-
-#### Passo 2: Escrever o código da função no `builtins.c`
+#### Passo 2: Implementar no `builtins.c`
 ```c
 #include <stdio.h>
 #include <unistd.h>
-#include "builtins.h" // Incluímos o nosso próprio .h para confirmar que tudo bate certo
-
-void mostrar_ajuda(void) {
-    printf("--- MiniShell AHSO ---\n");
-    printf("Comandos internos: cd, help, exit\n");
-}
-
-int executar_builtin(char **args) {
-    // Código dos comandos internos aqui...
-    return 0;
-}
+#include "builtins.h" /* Confirma que a implementacao bate certo com o .h */
 ```
 
-#### Passo 3: Usar a função no `main.c`
-Para o `main.c` conseguir chamar `mostrar_ajuda()`, basta incluir o **`builtins.h`** no topo (nunca se faz `#include` de um `.c`!):
-
+#### Passo 3: Usar noutro módulo (ex: `main.c` ou `executor.c`)
 ```c
-#include <stdio.h>
-#include "builtins.h" // Usa ASPAS "" em vez de <> para ficheiros do nosso projeto!
-#include "parser.h"
-#include "executor.h"
-
-int main(void) {
-    mostrar_ajuda(); // Funciona! O main conhece a função graças ao builtins.h
-    return 0;
-}
+#include <stdio.h>      /* Bibliotecas do sistema levam < > */
+#include "builtins.h"   /* Ficheiros do nosso projeto levam " " */
 ```
-
-> **Regra de Ouro do `#include`:**
-> - Bibliotecas do sistema levam `< >`: `#include <stdio.h>`, `#include <unistd.h>`
-> - Ficheiros criados por nós levam `" "`: `#include "parser.h"`, `#include "builtins.h"`
-> - **NUNCA** faças `#include "builtins.c"`. Faz-se sempre `#include` do **`.h`**!
+> **Regra de Ouro:** Nunca se faz `#include "builtins.c"`. Faz-se sempre `#include` do **`.h`** — quem junta todos os `.c` compilados é o linker através do `Makefile`.
 
 ---
 
 ## 3. Como compilar vários ficheiros? (O papel do `Makefile`)
 
-Quando temos 4 ficheiros `.c` (`main.c`, `parser.c`, `executor.c`, `builtins.c`), se compilarmos apenas `gcc main.c -o myshell`, vai dar erro (`undefined reference to...`), porque o `gcc` precisa de juntar todos os ficheiros `.c`.
+Como o projeto tem **5 ficheiros `.c`** (`main.c`, `parser.c`, `executor.c`, `builtins.c`, `history.c`), compilar só `gcc main.c` falha com `undefined reference to...`.
 
-Sem `Makefile`, teríamos de escrever sempre no terminal:
+Sem `Makefile`, teríamos de escrever sempre:
 ```bash
-gcc -Wall -Wextra -g main.c parser.c executor.c builtins.c -o myshell
+gcc -Wall -Wextra -g -std=gnu11 main.c parser.c executor.c builtins.c history.c -o MyShellProject
 ```
 
-Com um ficheiro chamado **`Makefile`** (sem extensão!) na pasta do projeto, automatizamos tudo.
-
-### Estrutura do nosso `Makefile` atual
+Com o **`Makefile`** na raiz do projeto, o processo fica automatizado e incremental:
 
 ```makefile
 CC = gcc
@@ -113,33 +82,53 @@ clean:
 	rm -f $(OBJS) $(TARGET) $(TARGET).exe
 ```
 
-> **⚠️ Atenção ao editar um `Makefile`:**
-> As linhas de comando dentro das regras (como `$(CC)...` e `rm -f...`) têm obrigatoriamente de começar com um **`TAB`** (tecla Tab) e não com espaços normais.
+### O que significa cada símbolo no `Makefile`?
+- **`-Wall -Wextra`**: Ativa avisos importantes do compilador (o nosso projeto compila com **0 warnings**).
+- **`-g`**: Inclui informação de depuração para usar com `gdb`.
+- **`-std=gnu11`**: Norma C11 com extensões POSIX/GNU (`setenv`, `environ`, `waitpid`, etc.).
+- **`$@`**: Nome do alvo (ex: `MyShellProject` ou `main.o`).
+- **`$^`**: Todas as dependências da regra (todos os `.o`).
+- **`$<`**: Primeira dependência da regra (o respetivo `.c`).
+- **`$(HDRS)`**: Garante que, se mudares um `.h`, os `.o` são recompilados automaticamente.
 
-### Comandos do dia a dia no terminal
+> **⚠️ Atenção ao editar o `Makefile`:** As linhas de comando dentro das regras têm obrigatoriamente de começar com um **`TAB`** (não espaços).
 
-Com o `Makefile` criado, só precisam de saber 3 comandos no terminal:
-
-1. **`make`** → Compila o projeto (só recompila os ficheiros que tiverem sido modificados) e gera o executável `./MyShellProject`.
-2. **`./MyShellProject`** → Executa a nossa shell (podes juntar ambos com `make && ./MyShellProject`).
-3. **`make clean`** → Apaga os ficheiros `.o` e o executável `MyShellProject` para fazer uma compilação limpa do zero.
+### Comandos do dia a dia
+1. **`make`** → Compila apenas o que mudou e gera `./MyShellProject` (ou `MyShellProject.exe` em MSYS2).
+2. **`./MyShellProject`** → Inicia a MiniShell (`make && ./MyShellProject` compila e arranca logo).
+3. **`make clean`** → Apaga todos os `.o` e o executável para fazer uma compilação limpa do zero (`make clean && make`).
 
 ---
 
-## 4. ⚠️ Nota Muito Importante: Linux / WSL / MSYS2
+## 4. ⚠️ Compilar e Correr em Linux vs. Windows (MSYS2 / WSL)
 
-Este projeto de Sistemas Operativos usa chamadas de sistema POSIX/Linux como:
-- `fork()`
-- `execvp()` / `execlp()`
-- `wait()` / `waitpid()`
-- `pipe()` e `dup2()`
+Este trabalho de Sistemas Operativos usa chamadas de sistema **POSIX/Linux**:
+- `fork()`, `execvp()`, `waitpid()`, `pipe()`, `dup2()`, `open()`, `chdir()`, `setenv()`, `signal()`
+- Cabeçalhos `<unistd.h>` e `<sys/wait.h>`
 
-Estas funções pertencem à biblioteca `<unistd.h>` e `<sys/wait.h>` do **Linux/Unix** — **não existem nativamente no Windows puro (MinGW/UCRT64)**.
+Estas chamadas **não existem nativamente no MinGW64/UCRT64 puro do Windows** (compilar com `C:\msys64\mingw64\bin\gcc.exe` falha com `sys/wait.h: No such file or directory` e `setenv` implícito).
 
-Se estiverem a usar Windows, têm 3 opções:
-- **WSL (Windows Subsystem for Linux — recomendado):** No PowerShell como Administrador, corram `wsl --install`, reiniciem o PC e instalem as ferramentas no Ubuntu com:
-  ```bash
-  sudo apt update && sudo apt install build-essential
-  ```
-- **MSYS2 (subsistema MSYS):** Abram a app **MSYS2 MSYS** (não UCRT64/MINGW64) e instalem com `pacman -S gcc make`.
-- **GitHub Codespaces / Máquina Virtual Linux:** No repositório do GitHub, clicar em **Code → Codespaces → Create codespace on main** abre logo um ambiente Linux no browser com `gcc` e `make`.
+### Opções válidas para compilar e testar:
+
+1. **Linux nativo ou WSL (Ubuntu) — ideal para avaliação final:**
+   ```bash
+   sudo apt update && sudo apt install build-essential
+   make clean && make
+   ./MyShellProject
+   ```
+2. **Windows com MSYS2 (subsistema `MSYS` — testado e a funcionar neste PC):**
+   - Abre o terminal **MSYS2 MSYS** (⚠️ **não** UCRT64 nem MINGW64) e instala o compilador POSIX + `make`:
+     ```bash
+     pacman -S --needed gcc make
+     ```
+   - Compila e executa na pasta do projeto:
+     ```bash
+     cd /c/Users/tomas/Downloads/MyShellProject-HOGO/MyShellProject-HOGO
+     make clean && make
+     ./MyShellProject
+     ```
+   - **Para abrir `MyShellProject.exe` por duplo clique ou no PowerShell sem erro de `msys-2.0.dll`:**
+     - Adiciona `C:\msys64\usr\bin` ao `PATH` de utilizador do Windows (já configurado neste computador).
+     - Isso resolve automaticamente a `msys-2.0.dll` e disponibiliza comandos Unix (`ls`, `cat`, `grep`, `wc`, `ps`, `sleep`) dentro da shell.
+     - *(Se quiseres compilar no PowerShell com o `gcc` POSIX sem abrir a janela do MSYS2, corre antes: `$env:PATH = "C:\msys64\usr\bin;$env:PATH"` e depois `make clean; make`.)*
+3. **GitHub Codespaces:** No repositório do GitHub, clicar em **Code → Codespaces → Create codespace on main** abre um ambiente Linux no browser pronto a correr `make && ./MyShellProject`.
