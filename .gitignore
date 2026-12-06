@@ -1,0 +1,4 @@
+# Ficheiros compilados (nao enviar para o GitHub)
+*.o
+MyShellProject
+MyShellProject.exe

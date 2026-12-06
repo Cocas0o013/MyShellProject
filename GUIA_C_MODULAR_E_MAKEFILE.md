@@ -74,7 +74,7 @@ int main(void) {
 }
 ```
 
-> **⚠️ Regra de Ouro do `#include`:**
+> **Regra de Ouro do `#include`:**
 > - Bibliotecas do sistema levam `< >`: `#include <stdio.h>`, `#include <unistd.h>`
 > - Ficheiros criados por nós levam `" "`: `#include "parser.h"`, `#include "builtins.h"`
 > - **NUNCA** faças `#include "builtins.c"`. Faz-se sempre `#include` do **`.h`**!
@@ -92,35 +92,25 @@ gcc -Wall -Wextra -g main.c parser.c executor.c builtins.c -o myshell
 
 Com um ficheiro chamado **`Makefile`** (sem extensão!) na pasta do projeto, automatizamos tudo.
 
-### Estrutura do nosso `Makefile`
+### Estrutura do nosso `Makefile` atual
 
 ```makefile
-# Compilador e flags de avisos/debug
 CC = gcc
-CFLAGS = -Wall -Wextra -g
-
-# Nome do executável final
-TARGET = myshell
-
-# Lista de ficheiros .c e respetivos ficheiros objeto (.o)
-SRCS = main.c parser.c executor.c builtins.c
+CFLAGS = -Wall -Wextra -g -std=gnu11
+TARGET = MyShellProject
+SRCS = main.c parser.c executor.c builtins.c history.c
+HDRS = parser.h executor.h builtins.h history.h
 OBJS = $(SRCS:.c=.o)
 
-# Regra principal: corre quando escrevemos apenas "make"
 $(TARGET): $(OBJS)
-	$(CC) $(CFLAGS) -o $(TARGET) $(OBJS)
+	$(CC) $(CFLAGS) -o $@ $^
 
-# Compila cada .c individualmente para .o (só recompila o que foi alterado!)
-%.o: %.c
+$(OBJS): %.o: %.c $(HDRS)
 	$(CC) $(CFLAGS) -c $< -o $@
 
-# Corre o programa com "make run"
-run: $(TARGET)
-	./$(TARGET)
-
-# Apaga ficheiros temporários e o executável com "make clean"
+.PHONY: clean
 clean:
-	rm -f $(OBJS) $(TARGET)
+	rm -f $(OBJS) $(TARGET) $(TARGET).exe
 ```
 
 > **⚠️ Atenção ao editar um `Makefile`:**
@@ -130,13 +120,13 @@ clean:
 
 Com o `Makefile` criado, só precisam de saber 3 comandos no terminal:
 
-1. **`make`** → Compila o projeto (só recompila os ficheiros que tiverem sido modificados) e gera o executável `./myshell`.
-2. **`./myshell`** (ou `make run`) → Executa a nossa shell.
-3. **`make clean`** → Apaga os ficheiros `.o` e o executável `myshell` para fazer uma compilação limpa do zero.
+1. **`make`** → Compila o projeto (só recompila os ficheiros que tiverem sido modificados) e gera o executável `./MyShellProject`.
+2. **`./MyShellProject`** → Executa a nossa shell (podes juntar ambos com `make && ./MyShellProject`).
+3. **`make clean`** → Apaga os ficheiros `.o` e o executável `MyShellProject` para fazer uma compilação limpa do zero.
 
 ---
 
-## 4. ⚠️ Nota Muito Importante: Linux / WSL
+## 4. ⚠️ Nota Muito Importante: Linux / WSL / MSYS2
 
 Este projeto de Sistemas Operativos usa chamadas de sistema POSIX/Linux como:
 - `fork()`
@@ -144,12 +134,12 @@ Este projeto de Sistemas Operativos usa chamadas de sistema POSIX/Linux como:
 - `wait()` / `waitpid()`
 - `pipe()` e `dup2()`
 
-Estas funções pertencem à biblioteca `<unistd.h>` e `<sys/wait.h>` do **Linux/Unix** — **não existem nativamente no Windows puro (MinGW)**.
+Estas funções pertencem à biblioteca `<unistd.h>` e `<sys/wait.h>` do **Linux/Unix** — **não existem nativamente no Windows puro (MinGW/UCRT64)**.
 
-Se estiverem a usar Windows:
-- Usem o **WSL (Windows Subsystem for Linux)** — podem abrir a pasta do projeto diretamente no VS Code com a extensão *WSL* ou abrir o terminal Ubuntu/WSL.
-- Ou usem uma Máquina Virtual Linux.
-- No terminal Linux/WSL, instalem o `gcc` e o `make` (se ainda não tiverem) com:
+Se estiverem a usar Windows, têm 3 opções:
+- **WSL (Windows Subsystem for Linux — recomendado):** No PowerShell como Administrador, corram `wsl --install`, reiniciem o PC e instalem as ferramentas no Ubuntu com:
   ```bash
   sudo apt update && sudo apt install build-essential
   ```
+- **MSYS2 (subsistema MSYS):** Abram a app **MSYS2 MSYS** (não UCRT64/MINGW64) e instalem com `pacman -S gcc make`.
+- **GitHub Codespaces / Máquina Virtual Linux:** No repositório do GitHub, clicar em **Code → Codespaces → Create codespace on main** abre logo um ambiente Linux no browser com `gcc` e `make`.
